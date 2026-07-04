@@ -23,6 +23,11 @@ def main() -> None:
     merchant = a.merchant or a.url.split("//")[-1].split("/")[0]
     print(f"[wakeel] scanning {a.url} ...")
     c = crawl(a.url, use_playwright=not a.no_playwright)
+    if c.home.status == 0 and c.home.error:
+        raise SystemExit(
+            f"[wakeel] could not reach {a.url} — {c.home.error}\n"
+            "[wakeel] no page was fetched, so scoring would be meaningless. "
+            "Check connectivity / egress policy and retry.")
     auto = run_auto_checks(c)
     manual = load_manual(a.manual)
     rubric = load_rubric(a.rubric)
