@@ -1,0 +1,20 @@
+# Manual assessment — copy per merchant, fill after the walkthrough.
+# passed: true / false / null (null = not assessed, scores 0 and is flagged)
+merchant: "Example Store"
+assessor: "Thoufeek Hussain"
+answers:
+  guest_checkout:
+    passed: null
+    evidence: "e.g. Guest checkout available but requires SMS OTP to place order."
+  parseable_forms:
+    passed: null
+    evidence: "e.g. Address fields are standard inputs with autocomplete attributes; card fields in PSP iframe."
+  otp_dependency:
+    passed: null
+    evidence: "e.g. 3DS OTP mandatory on all card transactions; no exemption flow observed."
+  structured_confirmation:
+    passed: null
+    evidence: "e.g. Confirmation email is unstructured HTML; no order-status API for customers."
+  reconciliation_reference:
+    passed: null
+    evidence: "e.g. Order ID shown at confirmation; unknown whether it maps 1:1 to PSP settlement reference."

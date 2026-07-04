@@ -1,0 +1,124 @@
+# GCC Agent-Readiness Standard v0.1 — scoring rubric
+# Author: Thoufeek Hussain
+# Tune weights/copy here. Code never hardcodes points.
+
+standard:
+  name: "GCC Agent-Readiness Standard"
+  version: "0.1"
+  author: "Thoufeek Hussain"
+
+grade_bands:
+  - { min: 80, grade: "Agent-Ready", meaning: "An AI shopping agent can discover, evaluate and buy with minimal friction." }
+  - { min: 60, grade: "Partially Ready", meaning: "Agents can discover products but will fail or degrade at key steps." }
+  - { min: 40, grade: "At Risk", meaning: "Most agent journeys fail. Agent-driven demand is being lost silently." }
+  - { min: 0,  grade: "Invisible to Agents", meaning: "The storefront cannot currently be read or bought from by AI agents." }
+
+dimensions:
+  - id: catalog
+    name: "Catalog machine-readability"
+    weight: 25
+    mode: auto
+    checks:
+      - id: jsonld_product
+        label: "Product pages expose schema.org Product JSON-LD with price & availability"
+        points: 10
+        recommendation: "Add schema.org/Product JSON-LD (name, price, priceCurrency, availability, SKU) to every product page. This is the single highest-leverage fix: it is how agents read your catalog."
+      - id: og_or_microdata
+        label: "Product metadata via OpenGraph/microdata fallback"
+        points: 5
+        recommendation: "Add og:price:amount / product microdata as a fallback layer for agents that don't execute JSON-LD parsing."
+      - id: sitemap_products
+        label: "XML sitemap exists and includes product URLs"
+        points: 5
+        recommendation: "Publish a product sitemap (and reference it in robots.txt) so agents can enumerate the catalog without brute-force crawling."
+      - id: product_feed
+        label: "A structured product feed endpoint is exposed"
+        points: 5
+        recommendation: "Expose a structured product feed (e.g. /products.json, Google Merchant feed) — feeds are becoming the canonical agent catalog interface."
+
+  - id: access
+    name: "Agent access posture"
+    weight: 20
+    mode: auto
+    checks:
+      - id: robots_agent_policy
+        label: "robots.txt has a deliberate policy for AI agents (not blanket-block, not silence)"
+        points: 8
+        recommendation: "Declare explicit robots.txt rules for AI shopping agents (GPTBot, ClaudeBot, PerplexityBot, etc.). Deliberate allow/deny beats silence — silence means your CDN decides for you."
+      - id: llms_txt
+        label: "llms.txt present"
+        points: 4
+        recommendation: "Publish /llms.txt describing your store, catalog structure and purchase policy for AI agents. Costs an hour, signals readiness."
+      - id: agents_not_challenged
+        label: "Known AI agent user-agents are not challenge-blocked at the edge"
+        points: 8
+        recommendation: "Your WAF/CDN currently challenge-blocks AI agent traffic indiscriminately. Move from block-all to verify-and-allow: permit verified shopping agents, keep blocking hostile bots."
+
+  - id: checkout
+    name: "Checkout traversability"
+    weight: 25
+    mode: mixed
+    checks:
+      - id: no_captcha_wall
+        label: "No CAPTCHA wall before payment (automated signal)"
+        points: 5
+        recommendation: "A CAPTCHA in the purchase path is a hard stop for agents. Replace pre-payment CAPTCHA with risk-based, invisible checks; challenge only high-risk sessions."
+      - id: no_forced_app
+        label: "Purchase possible on web — not forced into native app (automated signal)"
+        points: 5
+        recommendation: "App-only checkout makes you unbuyable for web-operating agents. Keep a complete web checkout path."
+      - id: guest_checkout
+        label: "Guest checkout exists (manual)"
+        points: 8
+        manual: true
+        recommendation: "Offer guest checkout. Forced account creation (email verification loops, OTP walls) breaks delegated agent purchases."
+      - id: parseable_forms
+        label: "Checkout forms are machine-parseable: labelled fields, standard autocomplete attributes (manual)"
+        points: 7
+        manual: true
+        recommendation: "Use standard HTML form semantics and autocomplete attributes in checkout. Custom widget-only inputs (unlabelled divs, canvas fields) are unreadable to agents."
+
+  - id: verification
+    name: "Agent verification readiness"
+    weight: 10
+    mode: auto
+    checks:
+      - id: bot_auth_signals
+        label: "Supports emerging agent verification (Web Bot Auth / HTTP Message Signatures / signed agent headers)"
+        points: 6
+        recommendation: "Adopt Web Bot Auth-style verification at the edge so trusted agents can cryptographically identify themselves. Today almost nobody scores here — early adopters set the norm."
+      - id: acp_tap_hints
+        label: "Exposes agentic-commerce protocol hints (ACP/TAP well-known endpoints)"
+        points: 4
+        recommendation: "Publish agentic-commerce discovery endpoints as protocols stabilise (OpenAI/Stripe ACP, Visa TAP). Cheap to add, strong readiness signal."
+
+  - id: payment
+    name: "Payment surface"
+    weight: 10
+    mode: mixed
+    checks:
+      - id: tokenized_wallets
+        label: "Tokenized wallets available (Apple Pay / Google Pay / network tokens) (automated signal)"
+        points: 5
+        recommendation: "Enable tokenized wallets. Agent payment protocols ride on network tokens — card-form-only checkouts will be last in line."
+      - id: otp_dependency
+        label: "Purchase completable without an interactive OTP for low-risk transactions (manual)"
+        points: 5
+        manual: true
+        recommendation: "Work with your PSP on exemption/delegated-auth flows so low-risk agent transactions don't dead-end on SMS OTP. In the GCC this is the #1 silent agent-killer."
+
+  - id: postpurchase
+    name: "Post-purchase machine-readability"
+    weight: 10
+    mode: manual
+    checks:
+      - id: structured_confirmation
+        label: "Order confirmation is machine-readable (structured email/JSON, stable order reference) (manual)"
+        points: 5
+        manual: true
+        recommendation: "Emit structured order confirmations (schema.org Order in email, API-retrievable order status). Agents must be able to report back what they bought."
+      - id: reconciliation_reference
+        label: "Transaction carries a stable reference visible across PSP settlement and order systems (manual)"
+        points: 5
+        manual: true
+        recommendation: "Ensure one stable reference (e.g. RRN/order ID) flows through checkout → PSP settlement → order system, so agent purchases reconcile and disputes are evidenceable."

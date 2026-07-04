@@ -1,0 +1,8 @@
+merchant: "Demo Storefront (Fixture)"
+assessor: "Thoufeek Hussain"
+answers:
+  guest_checkout: {passed: true, evidence: "Guest checkout available; email only, no forced account."}
+  parseable_forms: {passed: false, evidence: "Address form uses custom dropdown widgets without labels or autocomplete attributes."}
+  otp_dependency: {passed: false, evidence: "SMS OTP mandatory on all card transactions; no exemption or delegated-auth flow."}
+  structured_confirmation: {passed: null, evidence: ""}
+  reconciliation_reference: {passed: true, evidence: "Order ID surfaces in confirmation and maps to PSP settlement reference."}
