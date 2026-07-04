@@ -1,7 +1,7 @@
 """Fetch layer: multi-user-agent probes, robots/llms/sitemap, product page discovery.
 Gracefully degrades: Playwright optional, every fetch wrapped."""
 from __future__ import annotations
-import re
+import os, re
 from dataclasses import dataclass, field
 from urllib.parse import urljoin, urlparse
 
@@ -85,34 +85,97 @@ def _fetch(client: httpx.Client, url: str) -> Fetch:
         f.error = f"{type(e).__name__}: {e}"
     return f
 
+def _is_not_product(u: str) -> bool:
+    """URLs that match a product hint by coincidence but are never product detail pages."""
+    ul = u.lower().split("?")[0]
+    return ul.endswith((".xml", ".css", ".js", ".jpg", ".jpeg", ".png", ".webp", ".svg")) \
+        or "/sitemap" in ul
+
 def find_product_url(base: str, home_html: str, sitemap_xml: str) -> str:
     host = urlparse(base).netloc.replace("www.", "")
+    same_host = lambda u: urlparse(u).netloc.replace("www.", "") == host
+
+    # A <urlset> product sitemap lists real page URLs directly; its <loc>s are product
+    # pages even when they carry no hint substring (e.g. Ounass's /shop-...html).
+    if sitemap_xml and "<urlset" in sitemap_xml.lower():
+        for m in re.finditer(r"<loc>\s*([^<\s]+)\s*</loc>", sitemap_xml, re.I):
+            u = m.group(1).strip()
+            if same_host(u) and not _is_not_product(u) and urlparse(u).path.strip("/"):
+                return u.split("?")[0]
+
     for source in (sitemap_xml or "", home_html or ""):
         for m in re.finditer(r'https?://[^\s"\'<>]+', source):
             u = m.group(0)
-            if urlparse(u).netloc.replace("www.", "") != host:
+            if not same_host(u) or _is_not_product(u):
                 continue
             if any(h in u.lower() for h in PRODUCT_URL_HINTS):
                 return u.split("?")[0]
     for m in re.finditer(r'href=["\']([^"\']+)["\']', home_html or ""):
         u = m.group(1)
         if u.startswith(("http", "/")) and any(h in u.lower() for h in PRODUCT_URL_HINTS):
-            return urljoin(base + "/", u).split("?")[0]
+            full = urljoin(base + "/", u).split("?")[0]
+            if not _is_not_product(full):
+                return full
     return ""
+
+def _playwright_launch_opts() -> tuple[dict, list]:
+    """Build launch kwargs/args that survive locked-down cloud egress.
+
+    - executable_path: honour a pinned browser (PLAYWRIGHT_CHROMIUM_EXECUTABLE, or the
+      image's pre-installed Chromium) so a Playwright/browser version skew doesn't force
+      a re-download that the network policy blocks.
+    - proxy: Chromium ignores HTTPS_PROXY; a CONNECT-only egress proxy must be passed
+      explicitly or every navigation dies with ERR_CONNECTION_RESET.
+    - --ssl-version-max=tls1.2: some egress proxies reset Chromium's TLS 1.3 passthrough
+      handshake; cap TLS at 1.2 only when we're actually going through a proxy.
+    """
+    kwargs: dict = {"headless": True}
+    exe = os.environ.get("PLAYWRIGHT_CHROMIUM_EXECUTABLE")
+    if not exe:
+        default_exe = "/opt/pw-browsers/chromium"
+        if os.path.exists(default_exe):
+            exe = default_exe
+    if exe and os.path.exists(exe):
+        kwargs["executable_path"] = exe
+    args = ["--no-sandbox", "--disable-gpu"]
+    proxy = os.environ.get("HTTPS_PROXY") or os.environ.get("https_proxy")
+    if proxy:
+        kwargs["proxy"] = {"server": proxy}
+        args.append("--ssl-version-max=tls1.2")
+    return kwargs, args
 
 def _try_playwright(url: str) -> str:
     """Optional JS render for SPA storefronts; returns HTML or ''. Never raises."""
     try:
         from playwright.sync_api import sync_playwright
+        kwargs, args = _playwright_launch_opts()
         with sync_playwright() as p:
-            b = p.chromium.launch(headless=True)
+            b = p.chromium.launch(args=args, **kwargs)
             page = b.new_page(user_agent=CHROME_UA)
-            page.goto(url, wait_until="networkidle", timeout=45_000)
+            page.goto(url, wait_until="domcontentloaded", timeout=45_000)
+            try:  # settle client-side hydration without blocking forever on ad/analytics traffic
+                page.wait_for_load_state("networkidle", timeout=8_000)
+            except Exception:
+                pass
             html = page.content()
             b.close()
             return html
     except Exception:
         return ""
+
+def _expand_sitemap_index(client, sitemap: Fetch) -> str:
+    """If the sitemap is a <sitemapindex>, follow a nested product sitemap and return its
+    XML so real product URLs can be discovered. Falls back to the original text."""
+    text = sitemap.text or ""
+    if "<sitemapindex" not in text.lower():
+        return text
+    locs = re.findall(r"<loc>\s*([^<\s]+)\s*</loc>", text, re.I)
+    nested = sorted(locs, key=lambda u: 0 if "product" in u.lower() else 1)
+    for u in nested[:3]:
+        f = _fetch(client, u)
+        if f.status == 200 and "<urlset" in (f.text or "").lower():
+            return f.text
+    return text
 
 def crawl(base_url: str, use_playwright: bool = True) -> CrawlResult:
     base = base_url.rstrip("/")
@@ -135,7 +198,8 @@ def crawl(base_url: str, use_playwright: bool = True) -> CrawlResult:
                 res.home.text = html
                 res.home.challenged = any(mk in html.lower() for mk in CHALLENGE_MARKERS)
                 res.notes.append("Homepage rendered via headless browser (JS storefront).")
-        purl = find_product_url(base, res.home.text, res.sitemap.text)
+        sitemap_for_discovery = _expand_sitemap_index(c, res.sitemap)
+        purl = find_product_url(base, res.home.text, sitemap_for_discovery)
         if purl:
             res.product = _fetch(c, purl)
             if use_playwright and (res.product.challenged or len(res.product.text) < 5000):
