@@ -1,4 +1,4 @@
-# Wakeel Scanner v0 — GCC Agent-Readiness Standard v0.1
+# Wakeel Scanner v0 GCC Agent-Readiness Standard v0.1
 Scores any public storefront on how ready it is to be bought from by an AI shopping agent.
 Authored framework: **Thoufeek Hussain — GCC Agent-Readiness Standard v0.1**
 
